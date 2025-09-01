@@ -1,0 +1,156 @@
+server:
+  port: 9090
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: user-service
+              uri: lb://user-service
+              predicates:
+                - Path=/api/users/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: user-service
+                    fallback-uri: forward:/fallback/users
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenish-rate: 10
+                    redis-rate-limiter.burst-capacity: 20
+                    key-resolver: "#{@userKeyResolver}"
+
+            - id: product-service
+              uri: lb://product-service
+              predicates:
+                - Path=/api/products/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: product-service
+                    fallback-uri: forward/fallback/products
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenish-rate: 20
+                    redis-rate-limiter.burst-capacity: 40
+
+            - id: inventory-service
+              uri: lb://inventory-service
+              predicates:
+                - Path=/api/inventory/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: inventory-service
+                    fallback-uri: forward:/fallback/inventory
+
+            - id: order-service
+              uri: lb://order-service
+              predicates:
+                - Path=/api/orders/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: order-service
+                    fallback-uri: forward/fallback/orders
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter-replenish-rate: 5
+                    redis-rate-limiter.burst-capacity: 10
+            - id: payment-service
+              uri: lb://payment-service
+              predicates:
+                - Path=/api/payments/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: payment-service
+                    fallback-uri: forward:/fallback/payments
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenish-rate: 3
+                    redis-rate-limiter.burst-capacity: 6
+
+            - id: notification-service
+              uri: lb://notification-service
+              predicates:
+                - Path=/api/notifications/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: notification-service
+                    fallback-uri: forward:/fallback/notifications
+          default-filters:
+            - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
+            - AddResponseHeader=X-Response-Default-Foo, Default-Bar
+          discovery:
+            locator:
+              enabled: true
+              lower-case-service-id: true
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: 6379
+      password: ${REDIS_PASSWORD:RANDOM}
+      timeout: 2000ms
+
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${JWT_JWK_SET_URI:http://localhost:9091/auth/realms/ecommerce/protocol/openid_connect/certs}}
+
+
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://eureka:eureka123@{EUREKA_HOST:localhost}:8761/eureka/
+    fetch-registry: true
+    register-with-eureka: true
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      user-service:
+        sliding-window-size: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 3
+      product-service:
+        sliding-window-size: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 30s
+      inventory-service:
+        sliding-window-size: 10
+        failure-rate-threshold: 60
+        wait-duration-in-open-state: 30s
+      order-service:
+        sliding-window-size: 10
+        failure-rate-threshold: 40
+        wait-duration-in-open-state: 60s
+      payment-service:
+        sliding-window-size: 10
+        failure-rate-threshold: 30
+        wait-duration-in-open-state: 60s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, metrics, gateway, circuitbreakers
+  endpoint:
+    health:
+      show-details: always
+    gateway:
+      enabled: true
+
+logging:
+  level:
+    org.springframework.cloud.gateway: DEBUG
+    reactor.netty: INFO
